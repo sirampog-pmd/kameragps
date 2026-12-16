@@ -2,11 +2,12 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Fazz - Geo Camera</title>
     <link rel="icon" type="image/png" href="logo_fazz.png">
     <script src="https://cdn.tailwindcss.com"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Leaflet CSS & JS untuk Peta Mini -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
@@ -17,46 +18,53 @@
             50% { transform: scale(1.15); opacity: 0.4; }
             100% { transform: scale(0.95); opacity: 0.8; }
         }
-        .gps-pulse { animation: pulse-ring 2s infinite ease-in-out; }
+        .gps-pulse {
+            animation: pulse-ring 2s infinite ease-in-out;
+        }
         .cam-off-placeholder {
-            display: flex; align-items: center; justify-content: center; flex-direction: column;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-direction: column;
             background: repeating-linear-gradient(45deg, #0f172a, #0f172a 10px, #1e293b 10px, #1e293b 20px);
         }
         .leaflet-control-attribution { display: none !important; }
-        /* Container kamera adaptif orientasi */
-        #camera-wrap {
-            width: 100%;
-            height: 100%;
-            max-height: 100dvh;
-        }
-        @media (orientation: portrait) {
-            #camera-wrap { aspect-ratio: 3 / 4; max-height: 70dvh; }
-        }
-        @media (orientation: landscape) {
-            #camera-wrap { aspect-ratio: 4 / 3; max-height: 70dvh; max-width: 90vw; }
-        }
     </style>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col items-center justify-between p-4 md:p-8">
 
-    <header class="w-full max-w-md flex items-center justify-between mb-4">
-        <div class="flex items-center space-x-2">
-            <div class="bg-indigo-600 p-2 rounded-xl shadow-lg shadow-indigo-500/30">
-                <i data-lucide="camera" class="w-6 h-6 text-white"></i>
+    <!-- Header -->
+    <header class="w-full max-w-md flex items-center justify-between mb-4 gap-2">
+        <div class="flex items-center space-x-2 min-w-0">
+            <div class="bg-indigo-600 p-2 rounded-xl shadow-lg shadow-indigo-500/30 flex-shrink-0">
+                <i data-lucide="camera" class="w-5 h-5 text-white"></i>
             </div>
-            <h1 class="text-xl font-bold tracking-tight bg-gradient-to-r from-indigo-400 to-cyan-400 bg-clip-text text-transparent">Fazz-Geo Camera</h1>
+            <h1 class="text-lg sm:text-xl font-bold tracking-tight bg-gradient-to-r from-indigo-400 to-cyan-400 bg-clip-text text-transparent truncate">Fazz-Geo Camera</h1>
         </div>
-        <div id="status-badge" class="flex items-center space-x-2 bg-slate-900/80 border border-slate-800 px-3 py-1 rounded-full text-xs font-medium backdrop-blur-md">
-            <span class="w-2 h-2 rounded-full bg-amber-500 animate-ping" id="status-dot"></span>
-            <span id="status-text" class="text-slate-300">Mencari GPS...</span>
+
+        <div class="flex items-center gap-2 flex-shrink-0">
+            <!-- Tombol Mode Portrait / Landscape -->
+            <button id="btn-orientation" type="button" class="flex items-center gap-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700/80 px-2.5 py-1.5 rounded-full text-xs font-medium text-indigo-300 transition shadow" title="Ganti Mode Portrait / Landscape">
+                <i data-lucide="smartphone" id="orientation-icon" class="w-3.5 h-3.5 text-indigo-400"></i>
+                <span id="orientation-label">Portrait</span>
+            </button>
+
+            <!-- Status GPS -->
+            <div id="status-badge" class="flex items-center space-x-1.5 bg-slate-900/80 border border-slate-800 px-2.5 py-1.5 rounded-full text-xs font-medium backdrop-blur-md">
+                <span class="w-2 h-2 rounded-full bg-amber-500 animate-ping" id="status-dot"></span>
+                <span id="status-text" class="text-slate-300 hidden sm:inline">Mencari GPS...</span>
+            </div>
         </div>
     </header>
 
+    <!-- Main Viewport -->
     <main class="w-full max-w-md flex flex-col items-center flex-grow justify-center relative">
-        <div id="camera-wrap" class="relative bg-slate-900 rounded-3xl overflow-hidden shadow-2xl border border-slate-800/80 group">
-
+        <div id="camera-frame" class="relative w-full aspect-[3/4] bg-slate-900 rounded-3xl overflow-hidden shadow-2xl border border-slate-800/80 group transition-all duration-300">
+            
+            <!-- Video Stream -->
             <video id="camera-feed" autoplay playsinline muted class="w-full h-full object-cover"></video>
 
+            <!-- Placeholder saat kamera mati -->
             <div id="cam-off-overlay" class="absolute inset-0 cam-off-placeholder hidden z-10">
                 <i data-lucide="video-off" class="w-16 h-16 text-slate-600 mb-3"></i>
                 <p class="text-slate-400 text-sm font-medium">Kamera Nonaktif</p>
@@ -65,47 +73,56 @@
 
             <canvas id="capture-canvas" class="hidden"></canvas>
 
-            <!-- Watermark overlay preview (responsif) -->
-            <div id="watermark-overlay" class="absolute bottom-4 left-4 right-4 bg-slate-950/75 backdrop-blur-md border border-white/15 p-3 rounded-2xl shadow-lg text-xs transition-all duration-300 z-20 flex items-center gap-3">
-
-                <div class="w-20 h-20 rounded-xl overflow-hidden border border-white/25 flex-shrink-0 relative bg-slate-800">
+            <!-- Watermark GPS + Mini Map Overlay -->
+            <div id="watermark-overlay" class="absolute bottom-3 left-3 right-3 sm:bottom-4 sm:left-4 sm:right-4 bg-slate-950/80 backdrop-blur-md border border-white/15 p-2.5 sm:p-3 rounded-2xl shadow-lg text-xs transition-all duration-300 z-20 flex items-center gap-2.5 sm:gap-3">
+                
+                <!-- Kotak Mini Map Preview + Tombol Ganti Mode Peta -->
+                <div id="mini-map-box" class="w-16 h-16 sm:w-20 sm:h-20 rounded-xl overflow-hidden border border-white/25 flex-shrink-0 relative bg-slate-800 transition-all duration-300">
                     <div id="mini-map" class="w-full h-full z-10"></div>
-                    <button id="btn-map-type" type="button" title="Ganti Peta Jalan / Satelit" class="absolute top-1 right-1 z-20 bg-slate-950/80 hover:bg-indigo-600 text-white text-[9px] font-semibold px-1.5 py-0.5 rounded border border-white/20 transition shadow">
+                    <button id="btn-map-type" type="button" title="Ganti Peta Jalan / Satelit" class="absolute top-1 right-1 z-20 bg-slate-950/85 hover:bg-indigo-600 text-white text-[9px] font-semibold px-1.5 py-0.5 rounded border border-white/20 transition shadow">
                         Jalan
                     </button>
                 </div>
 
-                <div class="flex-1 min-w-0 space-y-1.5">
+                <!-- Detail Lokasi & Waktu -->
+                <div class="flex-1 min-w-0 space-y-1">
                     <div class="flex items-start justify-between gap-2">
-                        <div class="min-w-0">
+                        <div class="min-w-0 flex-1">
                             <div class="flex items-center space-x-1 text-indigo-400 font-semibold">
                                 <i data-lucide="map-pin" class="w-3.5 h-3.5 flex-shrink-0"></i>
-                                <span id="loc-address" class="truncate">Memuat Alamat...</span>
+                                <span id="loc-address" class="truncate text-[11px] sm:text-xs">Memuat Alamat...</span>
                             </div>
-                            <p class="text-slate-300 text-[10px] truncate" id="loc-coords">Lat: 0.00000, Long: 0.00000</p>
+                            <p class="text-slate-300 text-[10px] truncate mt-0.5" id="loc-coords">Lat: 0.00000, Long: 0.00000</p>
                         </div>
                         <div class="text-right flex-shrink-0">
                             <span id="watermark-time" class="text-white font-semibold block text-[11px]">--:--:--</span>
                             <span id="watermark-date" class="text-slate-400 text-[9px] block">-----</span>
                         </div>
                     </div>
-                    <div class="pt-1.5 border-t border-white/10 flex items-center justify-between text-[10px] text-slate-400">
-                        <span class="flex items-center gap-1"><i data-lucide="compass" class="w-3 h-3 text-cyan-400"></i> Akurasi: <span id="loc-acc">-</span></span>
-                        <span class="text-indigo-300 font-medium">Fazz Geo Camera</span>
+                    <div class="pt-1 border-t border-white/10 flex items-center justify-between text-[10px] text-slate-400 gap-2">
+                        <span class="flex items-center gap-1 truncate"><i data-lucide="compass" class="w-3 h-3 text-cyan-400 flex-shrink-0"></i> Akurasi: <span id="loc-acc">-</span></span>
+                        <span class="text-indigo-300 font-medium flex-shrink-0">Fazz GeoCam</span>
                     </div>
                 </div>
+
             </div>
         </div>
     </main>
 
+    <!-- Control Bar -->
     <footer class="w-full max-w-md mt-6 flex items-center justify-around">
-        <button id="btn-switch" class="p-4 rounded-full bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800 transition shadow-lg" title="Ganti Kamera Depan/Belakang">
+        <!-- Switch Kamera -->
+        <button id="btn-switch" type="button" class="p-4 rounded-full bg-slate-900 border border-slate-800 text-slate-300 hover:text-white hover:bg-slate-800 transition shadow-lg" title="Ganti Kamera Depan/Belakang">
             <i data-lucide="switch-camera" class="w-5 h-5"></i>
         </button>
-        <button id="btn-toggle-cam" class="p-4 rounded-full bg-slate-900 border border-slate-800 text-rose-400 hover:text-white hover:bg-rose-600 transition shadow-lg" title="Matikan Kamera">
+
+        <!-- On/Off Kamera -->
+        <button id="btn-toggle-cam" type="button" class="p-4 rounded-full bg-slate-900 border border-slate-800 text-rose-400 hover:text-white hover:bg-rose-600 transition shadow-lg" title="Matikan Kamera">
             <i data-lucide="power" class="w-5 h-5" id="toggle-icon"></i>
         </button>
-        <button id="btn-capture" class="relative group p-1 rounded-full focus:outline-none" title="Ambil Foto">
+
+        <!-- Tombol Shutter -->
+        <button id="btn-capture" type="button" class="relative group p-1 rounded-full focus:outline-none" title="Ambil Foto">
             <div class="absolute -inset-1 rounded-full bg-gradient-to-r from-indigo-500 to-cyan-500 opacity-75 group-hover:opacity-100 blur transition duration-300 gps-pulse"></div>
             <div class="relative w-16 h-16 bg-white rounded-full flex items-center justify-center shadow-xl transform active:scale-95 transition">
                 <div class="w-14 h-14 border-2 border-slate-900 rounded-full flex items-center justify-center bg-slate-900">
@@ -113,18 +130,21 @@
                 </div>
             </div>
         </button>
-        <button id="btn-map-mode-footer" class="p-4 rounded-full bg-slate-900 border border-slate-800 text-cyan-400 hover:text-white hover:bg-slate-800 transition shadow-lg" title="Ubah Tampilan Peta (Jalan / Satelit)">
+
+        <!-- Toggle Mode Peta (Jalan / Satelit) -->
+        <button id="btn-map-mode-footer" type="button" class="p-4 rounded-full bg-slate-900 border border-slate-800 text-cyan-400 hover:text-white hover:bg-slate-800 transition shadow-lg" title="Ubah Tampilan Peta (Jalan / Satelit)">
             <i data-lucide="layers" class="w-5 h-5"></i>
         </button>
     </footer>
 
+    <!-- Modal Hasil Foto -->
     <div id="result-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-xl z-50 flex flex-col items-center justify-end sm:justify-center p-4 pb-[5dvh] hidden">
-        <div class="w-full max-w-md max-h-[80dvh] bg-slate-900 border border-slate-800 rounded-3xl p-4 shadow-2xl flex flex-col items-center gap-3">
+        <div class="w-full max-w-md max-h-[85dvh] bg-slate-900 border border-slate-800 rounded-3xl p-4 shadow-2xl flex flex-col items-center gap-3">
             <div class="w-full flex items-center justify-between shrink-0">
                 <h3 class="font-bold text-sm text-slate-200">Foto Berhasil Diambil</h3>
-                <button id="close-modal" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
+                <button id="close-modal" type="button" class="text-slate-400 hover:text-white"><i data-lucide="x" class="w-5 h-5"></i></button>
             </div>
-            <div class="w-full flex-1 min-h-0 max-h-[55dvh] rounded-2xl overflow-hidden border border-slate-800 bg-slate-950 flex items-center justify-center">
+            <div id="result-img-wrapper" class="w-full flex-1 min-h-0 max-h-[60dvh] aspect-[3/4] rounded-2xl overflow-hidden border border-slate-800 bg-slate-950 flex items-center justify-center">
                 <img id="result-img" class="w-full h-full object-contain" alt="Hasil Foto GPS">
             </div>
             <div class="w-full flex space-x-3 shrink-0">
@@ -140,6 +160,10 @@
 
         const video = document.getElementById('camera-feed');
         const canvas = document.getElementById('capture-canvas');
+        const cameraFrame = document.getElementById('camera-frame');
+        const miniMapBox = document.getElementById('mini-map-box');
+        const btnOrientation = document.getElementById('btn-orientation');
+        const orientationLabel = document.getElementById('orientation-label');
         const btnCapture = document.getElementById('btn-capture');
         const btnSwitch = document.getElementById('btn-switch');
         const btnToggleCam = document.getElementById('btn-toggle-cam');
@@ -157,6 +181,7 @@
         const watermarkDate = document.getElementById('watermark-date');
 
         const resultModal = document.getElementById('result-modal');
+        const resultImgWrapper = document.getElementById('result-img-wrapper');
         const resultImg = document.getElementById('result-img');
         const downloadBtn = document.getElementById('download-btn');
         const closeModal = document.getElementById('close-modal');
@@ -164,39 +189,92 @@
         let currentStream = null;
         let useFrontCamera = false;
         let cameraOn = false;
-        let mapMode = 'street';
+        let orientationMode = 'portrait'; // 'portrait' (3:4) atau 'landscape' (4:3)
+        let mapMode = 'street'; // 'street' atau 'satellite'
         let currentLatitude = -7.1945;
         let currentLongitude = 109.0435;
         let currentAccuracy = 0;
         let currentAddressName = "Mencari lokasi...";
 
+        // URL Tile Esri (Bebas API Key & Mendukung CORS Canvas)
         const TILE_URLS = {
             street: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',
             satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'
         };
 
+        // Inisialisasi Leaflet Mini Map
         const miniMap = L.map('mini-map', {
-            zoomControl: false, dragging: false, scrollWheelZoom: false, doubleClickZoom: false, boxZoom: false
+            zoomControl: false,
+            dragging: false,
+            scrollWheelZoom: false,
+            doubleClickZoom: false,
+            boxZoom: false
         }).setView([currentLatitude, currentLongitude], 16);
 
-        let currentTileLayer = L.tileLayer(TILE_URLS.street, { crossOrigin: true, maxZoom: 19 }).addTo(miniMap);
+        let currentTileLayer = L.tileLayer(TILE_URLS.street, {
+            crossOrigin: true,
+            maxZoom: 19
+        }).addTo(miniMap);
 
+        // Custom Marker Merah pada Mini Map
         const redPinIcon = L.divIcon({
             className: 'custom-pin',
             html: `<div style="width:14px;height:14px;background:#ef4444;border:2.5px solid #ffffff;border-radius:50%;box-shadow:0 2px 6px rgba(0,0,0,0.6);"></div>`,
-            iconSize: [14, 14], iconAnchor: [7, 7]
+            iconSize: [14, 14],
+            iconAnchor: [7, 7]
         });
         const mapMarker = L.marker([currentLatitude, currentLongitude], { icon: redPinIcon }).addTo(miniMap);
 
+        // Fungsi Toggle Mode Peta (Jalan <-> Satelit)
         function toggleMapMode() {
             mapMode = (mapMode === 'street') ? 'satellite' : 'street';
             miniMap.removeLayer(currentTileLayer);
-            currentTileLayer = L.tileLayer(TILE_URLS[mapMode], { crossOrigin: true, maxZoom: 19 }).addTo(miniMap);
+            currentTileLayer = L.tileLayer(TILE_URLS[mapMode], {
+                crossOrigin: true,
+                maxZoom: 19
+            }).addTo(miniMap);
+
             btnMapType.textContent = (mapMode === 'street') ? 'Jalan' : 'Satelit';
         }
+
         btnMapType.addEventListener('click', toggleMapMode);
         btnMapModeFooter.addEventListener('click', toggleMapMode);
 
+        // Fungsi Toggle Mode Portrait / Landscape
+        async function toggleOrientationMode() {
+            orientationMode = (orientationMode === 'portrait') ? 'landscape' : 'portrait';
+
+            if (orientationMode === 'landscape') {
+                cameraFrame.classList.remove('aspect-[3/4]');
+                cameraFrame.classList.add('aspect-[4/3]');
+                resultImgWrapper.classList.remove('aspect-[3/4]');
+                resultImgWrapper.classList.add('aspect-[4/3]');
+                miniMapBox.classList.remove('w-16', 'h-16', 'sm:w-20', 'sm:h-20');
+                miniMapBox.classList.add('w-14', 'h-14', 'sm:w-16', 'sm:h-16');
+                orientationLabel.textContent = 'Landscape';
+                btnOrientation.querySelector('#orientation-icon')?.setAttribute('data-lucide', 'monitor');
+            } else {
+                cameraFrame.classList.remove('aspect-[4/3]');
+                cameraFrame.classList.add('aspect-[3/4]');
+                resultImgWrapper.classList.remove('aspect-[4/3]');
+                resultImgWrapper.classList.add('aspect-[3/4]');
+                miniMapBox.classList.remove('w-14', 'h-14', 'sm:w-16', 'sm:h-16');
+                miniMapBox.classList.add('w-16', 'h-16', 'sm:w-20', 'sm:h-20');
+                orientationLabel.textContent = 'Portrait';
+                btnOrientation.querySelector('#orientation-icon')?.setAttribute('data-lucide', 'smartphone');
+            }
+
+            lucide.createIcons();
+            setTimeout(() => miniMap.invalidateSize(), 320);
+
+            if (cameraOn) {
+                await initCamera();
+            }
+        }
+
+        btnOrientation.addEventListener('click', toggleOrientationMode);
+
+        // Polyfill roundRect
         if (!CanvasRenderingContext2D.prototype.roundRect) {
             CanvasRenderingContext2D.prototype.roundRect = function (x, y, w, h, r) {
                 if (w < 2 * r) r = w / 2;
@@ -212,6 +290,28 @@
             };
         }
 
+        // Helper potong teks dengan ellipsis agar tidak keluar batas
+        function truncateText(ctx, text, maxWidth) {
+            if (ctx.measureText(text).width <= maxWidth) return text;
+            let trimmed = text;
+            while (trimmed.length > 0 && ctx.measureText(trimmed + '...').width > maxWidth) {
+                trimmed = trimmed.slice(0, -1);
+            }
+            return trimmed ? trimmed + '...' : '';
+        }
+
+        // Helper sesuaikan ukuran font otomatis agar muat dalam maxWidth
+        function setFittingFont(ctx, text, maxWidth, baseSize, minSize, weightPrefix = '') {
+            let size = baseSize;
+            ctx.font = `${weightPrefix}${size}px Inter, sans-serif`;
+            while (size > minSize && ctx.measureText(text).width > maxWidth) {
+                size -= 1;
+                ctx.font = `${weightPrefix}${size}px Inter, sans-serif`;
+            }
+            return size;
+        }
+
+        // 1. Live Jam & Tanggal
         function updateDateTime() {
             const now = new Date();
             watermarkTime.textContent = now.toLocaleTimeString('id-ID');
@@ -220,6 +320,7 @@
         setInterval(updateDateTime, 1000);
         updateDateTime();
 
+        // 2. Update UI status kamera
         function updateCameraUI() {
             if (cameraOn) {
                 camOffOverlay.classList.add('hidden');
@@ -235,19 +336,23 @@
             lucide.createIcons();
         }
 
+        // 3. Akses Kamera
         async function initCamera() {
             if (currentStream) {
                 currentStream.getTracks().forEach(track => track.stop());
                 currentStream = null;
             }
+
+            const isLandscape = orientationMode === 'landscape';
             const constraints = {
                 video: {
                     facingMode: useFrontCamera ? 'user' : 'environment',
-                    width: { ideal: 1920 },
-                    height: { ideal: 1080 }
+                    width: { ideal: isLandscape ? 1280 : 960 },
+                    height: { ideal: isLandscape ? 960 : 1280 }
                 },
                 audio: false
             };
+
             try {
                 currentStream = await navigator.mediaDevices.getUserMedia(constraints);
                 video.srcObject = currentStream;
@@ -275,23 +380,29 @@
             cameraOn ? stopCamera() : initCamera();
         });
 
+        // 4. GPS & Reverse Geocoding
         function initGPS() {
             if (!navigator.geolocation) {
                 statusText.textContent = "GPS tidak didukung";
                 return;
             }
+
             navigator.geolocation.watchPosition(
                 async (position) => {
                     currentLatitude = position.coords.latitude;
                     currentLongitude = position.coords.longitude;
                     currentAccuracy = Math.round(position.coords.accuracy);
+
                     miniMap.setView([currentLatitude, currentLongitude], 16);
                     mapMarker.setLatLng([currentLatitude, currentLongitude]);
+
                     locCoords.textContent = `Lat: ${currentLatitude.toFixed(5)}, Long: ${currentLongitude.toFixed(5)}`;
                     locAcc.textContent = `${currentAccuracy} m`;
+
                     statusDot.className = "w-2 h-2 rounded-full bg-emerald-500";
                     statusText.textContent = "GPS Terkunci";
                     statusBadge.classList.add("border-emerald-500/30");
+
                     try {
                         const response = await fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${currentLatitude}&lon=${currentLongitude}`);
                         const data = await response.json();
@@ -314,23 +425,27 @@
             );
         }
 
-        // === PETA KE CANVAS ===
+        // 5. Menggambar Peta Esri + Marker Pin Merah ke Canvas Foto
         async function drawMapWithMarkerOnCanvas(ctx, lat, lon, x, y, size) {
             const zoom = 16;
             const n = Math.pow(2, zoom);
             const latRad = lat * Math.PI / 180;
+
             const exactX = (lon + 180) / 360 * n;
             const exactY = (1 - Math.log(Math.tan(latRad) + 1 / Math.cos(latRad)) / Math.PI) / 2 * n;
+
             const centerTileX = Math.floor(exactX);
             const centerTileY = Math.floor(exactY);
             const offsetX = (exactX - centerTileX) * 256;
             const offsetY = (exactY - centerTileY) * 256;
+
             const serviceName = (mapMode === 'street') ? 'World_Street_Map' : 'World_Imagery';
 
             ctx.save();
             ctx.beginPath();
-            ctx.roundRect(x, y, size, size, 16);
+            ctx.roundRect(x, y, size, size, Math.max(10, Math.round(size * 0.14)));
             ctx.clip();
+
             ctx.fillStyle = "#1e293b";
             ctx.fillRect(x, y, size, size);
 
@@ -353,182 +468,165 @@
                     }));
                 }
             }
+
             await Promise.all(tilePromises);
 
+            // Gambar Pin Marker Lokasi tepat di tengah kotak peta
             const cx = x + size / 2;
             const cy = y + size / 2;
+            const pinScale = size / 120;
+
             ctx.beginPath();
-            ctx.ellipse(cx, cy + 2, 8, 4, 0, 0, Math.PI * 2);
+            ctx.ellipse(cx, cy + 2 * pinScale, 8 * pinScale, 4 * pinScale, 0, 0, Math.PI * 2);
             ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
             ctx.fill();
+
             ctx.beginPath();
-            ctx.arc(cx, cy - 12, 10, Math.PI, 0, false);
+            ctx.arc(cx, cy - 12 * pinScale, 10 * pinScale, Math.PI, 0, false);
             ctx.lineTo(cx, cy);
             ctx.closePath();
             ctx.fillStyle = "#ef4444";
             ctx.fill();
-            ctx.lineWidth = 2;
+            ctx.lineWidth = Math.max(1.5, 2 * pinScale);
             ctx.strokeStyle = "#ffffff";
             ctx.stroke();
+
             ctx.beginPath();
-            ctx.arc(cx, cy - 12, 3.5, 0, Math.PI * 2);
+            ctx.arc(cx, cy - 12 * pinScale, 3.5 * pinScale, 0, Math.PI * 2);
             ctx.fillStyle = "#ffffff";
             ctx.fill();
+
             ctx.restore();
 
             ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
-            ctx.lineWidth = 2;
+            ctx.lineWidth = Math.max(1.5, 2 * pinScale);
             ctx.beginPath();
-            ctx.roundRect(x, y, size, size, 16);
+            ctx.roundRect(x, y, size, size, Math.max(10, Math.round(size * 0.14)));
             ctx.stroke();
         }
 
-        // === Watermark canvas: layout vertikal rapi, adaptif orientasi ===
-        function drawWatermark(ctx, canvasW, canvasH) {
-            const isPortrait = canvasH >= canvasW;
-
-            // Ukuran dasar
-            const base = Math.min(canvasW, canvasH);
-            const pad = Math.round(base * 0.035);
-            const boxW = canvasW - pad * 2;
-            // Tinggi box proporsional: portrait sedikit lebih tinggi karena teks vertikal
-            const boxH = Math.round(isPortrait ? canvasH * 0.22 : canvasH * 0.28);
-
-            const boxX = pad;
-            const boxY = canvasH - boxH - pad;
-
-            // Panel background
-            ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
-            ctx.beginPath();
-            ctx.roundRect(boxX, boxY, boxW, boxH, 22);
-            ctx.fill();
-
-            // Peta kotak di kiri
-            const mapSize = Math.min(boxH - 24, Math.round(boxW * 0.26));
-            const mapX = boxX + 12;
-            const mapY = boxY + (boxH - mapSize) / 2;
-
-            return { boxX, boxY, boxW, boxH, mapX, mapY, mapSize, pad, base };
-        }
-
-        async function renderFinalWatermark(ctx, canvasW, canvasH) {
-            const isPortrait = canvasH >= canvasW;
-            const base = Math.min(canvasW, canvasH);
-            const pad = Math.round(base * 0.035);
-            const boxW = canvasW - pad * 2;
-            const boxH = Math.round(isPortrait ? canvasH * 0.24 : canvasH * 0.30);
-            const boxX = pad;
-            const boxY = canvasH - boxH - pad;
-
-            // Panel background
-            ctx.fillStyle = "rgba(15, 23, 42, 0.82)";
-            ctx.beginPath();
-            ctx.roundRect(boxX, boxY, boxW, boxH, 22);
-            ctx.fill();
-
-            // Peta di kiri
-            const mapSize = Math.round(boxH - 24);
-            const mapX = boxX + 12;
-            const mapY = boxY + 12;
-            await drawMapWithMarkerOnCanvas(ctx, currentLatitude, currentLongitude, mapX, mapY, mapSize);
-
-            // Area teks di kanan peta
-            const textX = mapX + mapSize + 18;
-            const textRight = boxX + boxW - 18;
-            const textW = textRight - textX;
-
-            // Hitung ukuran font proporsional terhadap tinggi box
-            const fsAddr = Math.max(14, Math.round(boxH * 0.135));
-            const fsCoord = Math.max(11, Math.round(boxH * 0.10));
-            const fsSmall = Math.max(10, Math.round(boxH * 0.09));
-            const fsTime = Math.max(12, Math.round(boxH * 0.12));
-
-            // Posisi vertikal yang terpisah jelas (tidak menumpuk)
-            const yTitle = boxY + boxH * 0.22;
-            const yCoord = boxY + boxH * 0.44;
-            const yAcc   = boxY + boxH * 0.66;
-            const yBrand = boxY + boxH * 0.88;
-
-            // Alamat (truncate jika perlu)
-            ctx.textAlign = "left";
-            ctx.textBaseline = "middle";
-            ctx.fillStyle = "#818cf8";
-            ctx.font = `bold ${fsAddr}px Inter, sans-serif`;
-            let addr = currentAddressName || "Lokasi GPS";
-            while (ctx.measureText(addr).width > textW * 0.72 && addr.length > 4) {
-                addr = addr.slice(0, -2) + '…';
-            }
-            ctx.fillText(addr, textX, yTitle);
-
-            // Waktu di kanan atas (sejajar alamat, tapi tidak menumpuk karena ada batas lebar)
-            ctx.textAlign = "right";
-            ctx.fillStyle = "#ffffff";
-            ctx.font = `bold ${fsTime}px Inter, sans-serif`;
-            ctx.fillText(watermarkTime.textContent, textRight, yTitle);
-
-            // Koordinat
-            ctx.textAlign = "left";
-            ctx.fillStyle = "#e2e8f0";
-            ctx.font = `${fsCoord}px Inter, sans-serif`;
-            ctx.fillText(`Lat: ${currentLatitude.toFixed(5)}, Long: ${currentLongitude.toFixed(5)}`, textX, yCoord);
-
-            // Tanggal di kanan (sejajar koordinat)
-            ctx.textAlign = "right";
-            ctx.fillStyle = "#94a3b8";
-            ctx.font = `${fsSmall}px Inter, sans-serif`;
-            ctx.fillText(watermarkDate.textContent, textRight, yCoord);
-
-            // Akurasi
-            ctx.textAlign = "left";
-            ctx.fillStyle = "#94a3b8";
-            ctx.font = `${fsSmall}px Inter, sans-serif`;
-            ctx.fillText(`Akurasi: ±${currentAccuracy} m`, textX, yAcc);
-
-            // Brand
-            ctx.fillStyle = "#a5b4fc";
-            ctx.font = `600 ${fsSmall}px Inter, sans-serif`;
-            ctx.fillText("Fazz Geo Camera", textX, yBrand);
-
-            // Garis pemisah tipis
-            ctx.strokeStyle = "rgba(255,255,255,0.12)";
-            ctx.lineWidth = 1;
-            ctx.beginPath();
-            ctx.moveTo(textX, boxY + boxH * 0.55);
-            ctx.lineTo(textRight, boxY + boxH * 0.55);
-            ctx.stroke();
-
-            ctx.textAlign = "left";
-            ctx.textBaseline = "alphabetic";
-        }
-
-        // === CAPTURE ===
+        // 6. Capture Foto (Rapi di HP & Mendukung Portrait / Landscape)
         btnCapture.addEventListener('click', async () => {
             if (!cameraOn || !currentStream) {
                 alert("Kamera sedang nonaktif. Nyalakan kamera terlebih dahulu.");
                 return;
             }
 
-            // Pastikan video sudah punya dimensi
-            if (!video.videoWidth || !video.videoHeight) {
-                alert("Kamera belum siap. Tunggu sebentar.");
-                return;
+            const rawW = video.videoWidth || 1280;
+            const rawH = video.videoHeight || 720;
+            const targetRatio = (orientationMode === 'landscape') ? (4 / 3) : (3 / 4);
+            const rawRatio = rawW / rawH;
+
+            // Crop video ke rasio target (3:4 untuk Portrait, 4:3 untuk Landscape)
+            let sx = 0, sy = 0, sw = rawW, sh = rawH;
+            if (rawRatio > targetRatio) {
+                sw = Math.round(rawH * targetRatio);
+                sx = Math.round((rawW - sw) / 2);
+            } else if (rawRatio < targetRatio) {
+                sh = Math.round(rawW / targetRatio);
+                sy = Math.round((rawH - sh) / 2);
             }
 
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
+            const outW = Math.min(sw, 1200);
+            const outH = Math.round(outW / targetRatio);
+
+            canvas.width = outW;
+            canvas.height = outH;
             const ctx = canvas.getContext('2d');
 
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            ctx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
 
-            // Watermark rapi, adaptif portrait/landscape
-            await renderFinalWatermark(ctx, canvas.width, canvas.height);
+            // Ukuran card watermark proporsional & tidak terlalu tinggi menutupi foto
+            const padding = Math.round(outW * 0.03);
+            const boxHeight = orientationMode === 'landscape'
+                ? Math.round(outH * 0.22)
+                : Math.round(outH * 0.165);
+            const boxY = outH - boxHeight - padding;
+            const boxWidth = outW - (padding * 2);
+
+            ctx.fillStyle = "rgba(15, 23, 42, 0.84)";
+            ctx.beginPath();
+            ctx.roundRect(padding, boxY, boxWidth, boxHeight, Math.round(boxHeight * 0.18));
+            ctx.fill();
+
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            // Peta di sisi kiri
+            const mapMargin = Math.max(10, Math.round(boxHeight * 0.11));
+            const mapSize = boxHeight - (mapMargin * 2);
+            const mapX = padding + mapMargin;
+            const mapY = boxY + mapMargin;
+            await drawMapWithMarkerOnCanvas(ctx, currentLatitude, currentLongitude, mapX, mapY, mapSize);
+
+            // Kolom waktu/tanggal di kanan dengan lebar aman
+            const timeText = watermarkTime.textContent;
+            const dateText = watermarkDate.textContent;
+            const rightColWidth = Math.max(92, Math.round(boxWidth * 0.22));
+            const textRightX = padding + boxWidth - mapMargin;
+            const rightColLeftX = textRightX - rightColWidth;
+
+            const gapBetweenCols = Math.max(10, Math.round(boxWidth * 0.02));
+            const textStartX = mapX + mapSize + gapBetweenCols;
+            const leftColWidth = Math.max(60, rightColLeftX - textStartX - gapBetweenCols);
+
+            // Baris 1 Kiri: Alamat (auto-fit font lalu truncate)
+            const addrBase = Math.max(12, Math.round(boxHeight * 0.17));
+            const addrMin = Math.max(10, Math.round(boxHeight * 0.12));
+            setFittingFont(ctx, currentAddressName, leftColWidth, addrBase, addrMin, 'bold ');
+            const safeAddress = truncateText(ctx, currentAddressName, leftColWidth);
+            ctx.textAlign = "left";
+            ctx.fillStyle = "#818cf8";
+            ctx.fillText(safeAddress, textStartX, boxY + boxHeight * 0.28);
+
+            // Baris 2 Kiri: Koordinat
+            const coordText = `Lat: ${currentLatitude.toFixed(5)}, Long: ${currentLongitude.toFixed(5)}`;
+            const coordBase = Math.max(10, Math.round(boxHeight * 0.135));
+            const coordMin = Math.max(9, Math.round(boxHeight * 0.105));
+            setFittingFont(ctx, coordText, leftColWidth, coordBase, coordMin, '');
+            const safeCoord = truncateText(ctx, coordText, leftColWidth);
+            ctx.fillStyle = "#e2e8f0";
+            ctx.fillText(safeCoord, textStartX, boxY + boxHeight * 0.54);
+
+            // Baris 3 Kiri: Akurasi & Brand
+            const metaText = `Akurasi: ±${currentAccuracy} m • Fazz GeoCam`;
+            const metaBase = Math.max(9, Math.round(boxHeight * 0.115));
+            const metaMin = Math.max(8, Math.round(boxHeight * 0.095));
+            setFittingFont(ctx, metaText, leftColWidth, metaBase, metaMin, '');
+            const safeMeta = truncateText(ctx, metaText, leftColWidth);
+            ctx.fillStyle = "#94a3b8";
+            ctx.fillText(safeMeta, textStartX, boxY + boxHeight * 0.80);
+
+            // Kolom Kanan: Jam & Tanggal (rata kanan & terukur agar tidak menabrak kiri)
+            ctx.textAlign = "right";
+            const timeBase = Math.max(11, Math.round(boxHeight * 0.16));
+            const timeMin = Math.max(9, Math.round(boxHeight * 0.12));
+            setFittingFont(ctx, timeText, rightColWidth, timeBase, timeMin, 'bold ');
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(truncateText(ctx, timeText, rightColWidth), textRightX, boxY + boxHeight * 0.30);
+
+            const dateBase = Math.max(9, Math.round(boxHeight * 0.125));
+            const dateMin = Math.max(8, Math.round(boxHeight * 0.10));
+            setFittingFont(ctx, dateText, rightColWidth, dateBase, dateMin, '');
+            ctx.fillStyle = "#94a3b8";
+            ctx.fillText(truncateText(ctx, dateText, rightColWidth), textRightX, boxY + boxHeight * 0.54);
+
+            const brandTag = orientationMode === 'landscape' ? 'LANDSCAPE' : 'PORTRAIT';
+            ctx.font = `${Math.max(8, Math.round(boxHeight * 0.095))}px Inter, sans-serif`;
+            ctx.fillStyle = "#64748b";
+            ctx.fillText(brandTag, textRightX, boxY + boxHeight * 0.80);
+
+            ctx.textAlign = "left";
 
             const dataURL = canvas.toDataURL('image/png');
             resultImg.src = dataURL;
             downloadBtn.href = dataURL;
+            downloadBtn.download = `fazz-geocam-${orientationMode}.png`;
             resultModal.classList.remove('hidden');
         });
 
+        // 7. Switch Kamera
         btnSwitch.addEventListener('click', () => {
             if (!cameraOn) {
                 alert("Nyalakan kamera terlebih dahulu.");
@@ -542,11 +640,7 @@
             resultModal.classList.add('hidden');
         });
 
-        // Update mini map size saat orientasi berubah
-        window.addEventListener('resize', () => {
-            miniMap.invalidateSize();
-        });
-
+        // 8. Inisialisasi awal
         window.addEventListener('load', () => {
             initCamera();
             initGPS();
