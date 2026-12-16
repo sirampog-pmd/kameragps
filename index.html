@@ -189,6 +189,7 @@
         let currentStream = null;
         let useFrontCamera = false;
         let cameraOn = false;
+        let isInitializingCamera = false;
         let orientationMode = detectDeviceOrientation(); // 'portrait' atau 'landscape'
         let mapMode = 'street'; // 'street' atau 'satellite'
         let currentLatitude = -7.1945;
@@ -196,16 +197,8 @@
         let currentAccuracy = 0;
         let currentAddressName = "Mencari lokasi...";
 
-        // Deteksi orientasi fisik HP/perangkat saat ini
+        // Deteksi orientasi layar/HP secara andal di berbagai browser HP
         function detectDeviceOrientation() {
-            if (window.screen && window.screen.orientation && typeof window.screen.orientation.type === 'string') {
-                if (window.screen.orientation.type.startsWith('landscape')) {
-                    return 'landscape';
-                }
-                if (window.screen.orientation.type.startsWith('portrait')) {
-                    return 'portrait';
-                }
-            }
             if (window.matchMedia) {
                 if (window.matchMedia('(orientation: landscape)').matches) {
                     return 'landscape';
@@ -214,7 +207,13 @@
                     return 'portrait';
                 }
             }
-            return window.innerWidth > window.innerHeight ? 'landscape' : 'portrait';
+            if (window.innerWidth !== window.innerHeight) {
+                return window.innerWidth > window.innerHeight ? 'landscape' : 'portrait';
+            }
+            if (window.screen && window.screen.orientation && typeof window.screen.orientation.type === 'string') {
+                return window.screen.orientation.type.startsWith('landscape') ? 'landscape' : 'portrait';
+            }
+            return 'portrait';
         }
 
         // URL Tile Esri (Bebas API Key & Mendukung CORS Canvas)
@@ -262,10 +261,8 @@
         btnMapModeFooter.addEventListener('click', toggleMapMode);
 
         // Terapkan UI orientasi sesuai posisi HP
-        async function applyOrientationLayout(shouldRestartCamera = false) {
-            const nextMode = detectDeviceOrientation();
-            const changed = nextMode !== orientationMode;
-            orientationMode = nextMode;
+        function applyOrientationLayout() {
+            orientationMode = detectDeviceOrientation();
 
             if (orientationMode === 'landscape') {
                 cameraFrame.classList.remove('aspect-[3/4]');
@@ -288,22 +285,18 @@
             }
 
             lucide.createIcons();
-            setTimeout(() => miniMap.invalidateSize(), 320);
-
-            if (changed && shouldRestartCamera && cameraOn) {
-                await initCamera();
-            }
+            setTimeout(() => miniMap.invalidateSize(), 250);
         }
 
         function handleOrientationChange() {
-            applyOrientationLayout(true);
+            applyOrientationLayout();
         }
 
         if (window.screen && window.screen.orientation && typeof window.screen.orientation.addEventListener === 'function') {
             window.screen.orientation.addEventListener('change', handleOrientationChange);
         }
         window.addEventListener('orientationchange', handleOrientationChange);
-        window.addEventListener('resize', () => applyOrientationLayout(false));
+        window.addEventListener('resize', handleOrientationChange);
 
         // Polyfill roundRect
         if (!CanvasRenderingContext2D.prototype.roundRect) {
@@ -367,42 +360,85 @@
             lucide.createIcons();
         }
 
-        // 3. Akses Kamera mengikuti orientasi HP
-        async function initCamera() {
+        function releaseCurrentStream() {
             if (currentStream) {
-                currentStream.getTracks().forEach(track => track.stop());
-                currentStream = null;
-            }
-
-            const isLandscape = detectDeviceOrientation() === 'landscape';
-            const constraints = {
-                video: {
-                    facingMode: useFrontCamera ? 'user' : 'environment',
-                    width: { ideal: isLandscape ? 1280 : 960 },
-                    height: { ideal: isLandscape ? 960 : 1280 }
-                },
-                audio: false
-            };
-
-            try {
-                currentStream = await navigator.mediaDevices.getUserMedia(constraints);
-                video.srcObject = currentStream;
-                cameraOn = true;
-                updateCameraUI();
-            } catch (err) {
-                console.error("Gagal mengakses kamera: ", err);
-                cameraOn = false;
-                updateCameraUI();
-                alert("Tidak dapat mengakses kamera. Pastikan izin diberikan.");
-            }
-        }
-
-        function stopCamera() {
-            if (currentStream) {
-                currentStream.getTracks().forEach(track => track.stop());
+                currentStream.getTracks().forEach(track => {
+                    try { track.stop(); } catch (_) {}
+                });
                 currentStream = null;
             }
             video.srcObject = null;
+        }
+
+        // 3. Akses Kamera dengan fallback aman agar tidak gelap saat refresh
+        async function initCamera() {
+            if (isInitializingCamera) return;
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                cameraOn = false;
+                updateCameraUI();
+                alert("Browser tidak mendukung akses kamera.");
+                return;
+            }
+
+            isInitializingCamera = true;
+            releaseCurrentStream();
+
+            const facing = useFrontCamera ? 'user' : 'environment';
+            const candidateConstraints = [
+                {
+                    video: {
+                        facingMode: { ideal: facing },
+                        width: { ideal: 1280 },
+                        height: { ideal: 720 }
+                    },
+                    audio: false
+                },
+                {
+                    video: {
+                        facingMode: facing
+                    },
+                    audio: false
+                },
+                {
+                    video: true,
+                    audio: false
+                }
+            ];
+
+            let stream = null;
+            for (const c of candidateConstraints) {
+                try {
+                    stream = await navigator.mediaDevices.getUserMedia(c);
+                    if (stream) break;
+                } catch (err) {
+                    console.warn("Fallback constraint kamera:", err);
+                }
+            }
+
+            if (!stream) {
+                isInitializingCamera = false;
+                cameraOn = false;
+                updateCameraUI();
+                alert("Tidak dapat mengakses kamera. Pastikan izin kamera diberikan dan situs memakai HTTPS.");
+                return;
+            }
+
+            currentStream = stream;
+            video.srcObject = currentStream;
+
+            try {
+                await video.play();
+            } catch (_) {
+                // Autoplay muted biasanya tetap jalan
+            }
+
+            cameraOn = true;
+            isInitializingCamera = false;
+            updateCameraUI();
+        }
+
+        function stopCamera() {
+            releaseCurrentStream();
             cameraOn = false;
             updateCameraUI();
         }
@@ -538,12 +574,12 @@
 
         // 6. Capture Foto mengikuti orientasi aktual HP
         btnCapture.addEventListener('click', async () => {
-            if (!cameraOn || !currentStream) {
-                alert("Kamera sedang nonaktif. Nyalakan kamera terlebih dahulu.");
+            if (!cameraOn || !currentStream || video.readyState < 2) {
+                alert("Kamera belum siap atau sedang nonaktif.");
                 return;
             }
 
-            await applyOrientationLayout(false);
+            applyOrientationLayout();
 
             const activeOrientation = detectDeviceOrientation();
             const isLandscape = activeOrientation === 'landscape';
@@ -673,9 +709,13 @@
             resultModal.classList.add('hidden');
         });
 
+        // Lepas stream bersih saat halaman ditutup/direfresh agar driver kamera HP tidak hang
+        window.addEventListener('pagehide', releaseCurrentStream);
+        window.addEventListener('beforeunload', releaseCurrentStream);
+
         // 8. Inisialisasi awal
-        window.addEventListener('load', async () => {
-            await applyOrientationLayout(false);
+        window.addEventListener('load', () => {
+            applyOrientationLayout();
             initCamera();
             initGPS();
         });
